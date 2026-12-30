@@ -1,4 +1,4 @@
-# TestPilot — Intelligent QA Management & Test Execution Platform
+# TestPilot: Intelligent QA Management & Test Execution Platform
 
 TestPilot is a centralized software quality management platform built as a production-style modular monolith using **Java 21, Spring Boot 3, PostgreSQL, Flyway, React, TypeScript, Tailwind CSS, Docker, GitHub Actions, and Playwright**.
 
@@ -12,10 +12,11 @@ Growing engineering teams often scatter test cases in spreadsheets, execution no
 
 ## Features
 
-- **Authentication & Authorization:** Registration, login, inline **6-digit OTP email verification during login** (plus clickable link verification via Mailpit/SMTP), BCrypt(12), short-lived JWT access tokens, SHA-256 refresh token rotation with reuse/replay detection, logout, `ADMIN` / `QA_ENGINEER` / `DEVELOPER` global roles, and project-level RBAC.
+- **Authentication & Authorization:** Registration, login, inline **6-digit OTP email verification during login** (plus clickable link verification via Mailpit/SMTP), **forgot/reset password flow** (revoking existing refresh tokens on reset), **per-IP auth rate limiting** (`429`), BCrypt(12), short-lived JWT access tokens, SHA-256 refresh token rotation with reuse/replay detection, logout, `ADMIN` / `QA_ENGINEER` / `DEVELOPER` global roles, and project-level RBAC.
 - **Project Management:** Create, edit, open, search, filter, archive/restore, and permanently delete projects; manage members and roles; transfer ownership; normalized `project_modules`; atomic sequential key counters (`TP-TC-001`, `TP-DEF-001`); audit logs.
 - **Test Case Management:** Ordered steps, expected results, priority & type, search/filter/pagination, duplicate, archive (preserving history), and immutable `JSONB` version snapshots.
 - **Test Suite Management:** Create suites, assign team members, add/remove/reorder test cases, archive.
+- **Attachments:** Upload, list, download, and delete attachments (screenshots, traces, logs, PDFs, up to 10 MB with allowlisted extensions) on test cases, executions, and defects, persisted in a Docker volume via pluggable `StorageService`.
 - **Test Execution:** Create testing cycles, associate suites, record `PASS` / `FAIL` / `BLOCKED` / `SKIPPED` / `NOT_RUN` with actual results, comments, duration, and append-only attempt history linked to exact test case versions. Archived cases cannot be executed.
 - **Defect Management:** Report defects from failed/blocked executions or standalone, enforce workflow state transitions, reopen defects (`reopenCount` tracked), assign developers, post comments, and view immutable change history.
 - **Analytics & Exports:** Empty-DB safe aggregations, pass/fail percentages, defect severity/status breakdowns, average resolution time, historical cycle trends, and CSV (with formula-injection protection) / JSON exports.
@@ -40,7 +41,7 @@ flowchart LR
 
 ---
 
-## Database Schema (ER Diagram)
+## Database Schema (ER Diagram — 24 Tables, Flyway `V1`–`V6`)
 
 ```mermaid
 erDiagram
@@ -48,6 +49,7 @@ erDiagram
     ROLES ||--o{ USER_ROLES : assigned_to
     USERS ||--o{ REFRESH_TOKENS : owns
     USERS ||--o{ EMAIL_VERIFICATION_TOKENS : verifies
+    USERS ||--o{ PASSWORD_RESET_TOKENS : resets
     USERS ||--o{ PROJECTS : owns
     PROJECTS ||--o{ PROJECT_MEMBERS : has
     USERS ||--o{ PROJECT_MEMBERS : joins
@@ -82,6 +84,9 @@ erDiagram
 
     PROJECTS ||--o{ AUDIT_LOGS : audits
     USERS ||--o{ AUDIT_LOGS : performs
+
+    PROJECTS ||--o{ ATTACHMENTS : stores
+    USERS ||--o{ ATTACHMENTS : uploads
 ```
 
 ---
@@ -92,7 +97,8 @@ Interactive OpenAPI documentation is available at `http://localhost:8080/swagger
 
 | Module | Base Path | Key Endpoints |
 |---|---|---|
-| Auth | `/api/v1/auth` | `POST /register`, `/login`, `/verify-login-otp`, `/resend-login-otp`, `/verify-email`, `/resend-verification`, `/refresh`, `/logout`, `GET /me` |
+| Auth | `/api/v1/auth` | `POST /register`, `/login`, `/verify-login-otp`, `/resend-login-otp`, `/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/refresh`, `/logout`, `GET /me` |
+| Attachments | `/api/v1/projects/{projectId}/attachments` | `GET /`, `POST /` (multipart), `GET /{attachmentId}/download`, `DELETE /{attachmentId}` |
 | Users | `/api/v1/users` | `GET /`, `GET /directory`, `GET /{id}`, `PATCH /{id}/roles`, `PATCH /{id}/status` |
 | Projects | `/api/v1/projects` | CRUD + `DELETE /{id}`, `/archive`, `/restore`, `/transfer-ownership`, `/members`, `/modules`, `/audit-logs` |
 | Test Cases | `/api/v1/projects/{projectId}/test-cases` | CRUD, `/duplicate`, `/archive`, `/{id}/versions` |
@@ -122,6 +128,8 @@ See [`.env.example`](.env.example).
 | `MAIL_REQUIRE_VERIFICATION` | Enforce 6-digit OTP verification during login (default `true` in Compose, `false` in unit/API tests) |
 | `MAIL_HOST` / `MAIL_PORT` / `MAIL_UI_PORT` | SMTP host/port and Mailpit web inbox port (default `8025`) |
 | `MAIL_FROM` / `FRONTEND_BASE_URL` | Sender address and base URL for verification links |
+| `APP_STORAGE_LOCAL_DIR` | Local attachment storage directory (default `/app/uploads`) |
+| `AUTH_RATE_LIMIT_ENABLED` | Enable per-IP rate limiting on `/api/v1/auth/*` (default `true`) |
 | `SERVER_PORT` | Backend host port (`8080` default; set `8081` in `.env` if `8080` is occupied) |
 
 ---
@@ -218,15 +226,27 @@ npx playwright test
 
 ## Screenshots
 
-*(Add screenshots after launching the stack locally: Dashboard, Test Cases & Version History, Execution Cycle, Defect Workflow, and Analytics & Quality Insights.)*
+### Overview Dashboard (Dark & Light Themes)
+![Overview Dashboard — Dark Theme](docs/screenshots/dashboard-dark.png)
+![Overview Dashboard — Light Theme](docs/screenshots/dashboard-light.png)
+
+### Authentication
+![Sign In](docs/screenshots/login.png)
+
+### Projects & Test Cases
+![Projects](docs/screenshots/projects.png)
+![Test Cases](docs/screenshots/test-cases.png)
+
+### Test Execution, Defects & Analytics
+![Test Execution](docs/screenshots/executions.png)
+![Defects](docs/screenshots/defects.png)
+![Analytics & Quality Insights](docs/screenshots/analytics.png)
 
 ---
 
 ## Future Improvements
 
-- Attachment storage (Playwright failure screenshots, traces, HAR files) via pluggable local/S3 adapter.
-- Rate limiting & resend cooldown on `/api/v1/auth/*` and `/api/v1/automation/runs`.
-- Forgot-password / reset-password flow (reusing the hashed token + SMTP pattern).
+- Multi-tenant Organizations & `SUPER_ADMIN` role support.
 - Optional Google OAuth 2.0 Sign-In (requires a Google Cloud OAuth Client ID).
 - Automated TypeScript API client generation from `/v3/api-docs`.
 - Webhook/Slack notifications for critical defects and rising failure-rate alerts.
