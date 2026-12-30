@@ -20,7 +20,8 @@ Growing engineering teams often scatter test cases in spreadsheets, execution no
 - **Test Execution:** Create testing cycles, associate suites, record `PASS` / `FAIL` / `BLOCKED` / `SKIPPED` / `NOT_RUN` with actual results, comments, duration, and append-only attempt history linked to exact test case versions. Archived cases cannot be executed.
 - **Defect Management:** Report defects from failed/blocked executions or standalone, enforce workflow state transitions, reopen defects (`reopenCount` tracked), assign developers, post comments, and view immutable change history.
 - **Analytics & Exports:** Empty-DB safe aggregations, pass/fail percentages, defect severity/status breakdowns, average resolution time, historical cycle trends, and CSV (with formula-injection protection) / JSON exports.
-- **Playwright Automation Integration:** Project-scoped API keys (`X-API-Key`, stored hashed and shown once), idempotent `POST /api/v1/automation/runs` ingestion, `caseKey` mapping, partial-rejection reporting, and custom Playwright reporter.
+- **Playwright Automation & AI Workflow Generator:** Project-scoped API keys (`X-API-Key`, stored hashed and shown once), idempotent `POST /api/v1/automation/runs` ingestion, **OpenAPI 3.x → `DRAFT` test cases**, **Playwright URL discovery crawler (`e2e/discover.mjs`)**, **AI Prompt → `DRAFT` test cases** (OpenAI-compatible LLM, e.g. Groq / Gemini / OpenAI / Ollama), **AI-generated runnable `.spec.ts` scripts**, and one-click execution inside the isolated **`testpilot-runner`** Playwright container.
+- **Multi-Tenant Organizations:** `organizations` workspace table (`V7`), `SUPER_ADMIN` role for cross-tenant management (create / activate / suspend orgs), and `/organizations` UI page.
 - **Explainable Quality Insights:** Deterministic rule engine identifying flaky tests (`PASS↔FAIL` flips), repeatedly failing tests, defect hotspot modules, and rising failure rates across cycles.
 
 ---
@@ -41,7 +42,7 @@ flowchart LR
 
 ---
 
-## Database Schema (ER Diagram — 24 Tables, Flyway `V1`–`V6`)
+## Database Schema (ER Diagram — 25 Tables, Flyway `V1`–`V7`)
 
 ```mermaid
 erDiagram
@@ -107,6 +108,8 @@ Interactive OpenAPI documentation is available at `http://localhost:8080/swagger
 | Defects | `/api/v1/projects/{projectId}/defects` | CRUD, `/{id}/status`, `/{id}/comments`, `/{id}/history` |
 | Analytics | `/api/v1/projects/{projectId}/analytics` | `GET /`, `GET /export?format=csv\|json` |
 | Insights | `/api/v1/projects/{projectId}/insights` | `GET /` |
+| Organizations | `/api/v1/organizations` | `GET /current`, `GET /`, `POST /`, `PATCH /{id}/status` (`SUPER_ADMIN`) |
+| Workflow Generator | `/api/v1/projects/{projectId}/test-cases/generate` | `POST /openapi`, `/discovery`, `/ai`, `/ai/playwright-script/{testCaseId}`, `/run-script` |
 | Automation | `/api/v1` | `/projects/{id}/automation-clients`, `/projects/{id}/automation-runs`, `POST /automation/runs` (`X-API-Key`) |
 
 ---
@@ -129,6 +132,8 @@ See [`.env.example`](.env.example).
 | `MAIL_HOST` / `MAIL_PORT` / `MAIL_UI_PORT` | SMTP host/port and Mailpit web inbox port (default `8025`) |
 | `MAIL_FROM` / `FRONTEND_BASE_URL` | Sender address and base URL for verification links |
 | `APP_STORAGE_LOCAL_DIR` | Local attachment storage directory (default `/app/uploads`) |
+| `LLM_ENABLED`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Optional OpenAI-compatible LLM config for AI workflow & script generation (Groq, Gemini, OpenAI, Ollama) |
+| `RUNNER_URL` | Internal Playwright runner microservice URL (default `http://runner:4100`) |
 | `AUTH_RATE_LIMIT_ENABLED` | Enable per-IP rate limiting on `/api/v1/auth/*` (default `true`) |
 | `SERVER_PORT` | Backend host port (`8080` default; set `8081` in `.env` if `8080` is occupied) |
 
@@ -237,16 +242,17 @@ npx playwright test
 ![Projects](docs/screenshots/projects.png)
 ![Test Cases](docs/screenshots/test-cases.png)
 
-### Test Execution, Defects & Analytics
+### Test Execution, Defects, Analytics & Organizations
 ![Test Execution](docs/screenshots/executions.png)
 ![Defects](docs/screenshots/defects.png)
 ![Analytics & Quality Insights](docs/screenshots/analytics.png)
+![Organizations](docs/screenshots/organizations.png)
 
 ---
 
 ## Future Improvements
 
-- Multi-tenant Organizations & `SUPER_ADMIN` role support.
+- Strict per-organization query scoping across `ProjectAccessEvaluator` & `ProjectService`.
 - Optional Google OAuth 2.0 Sign-In (requires a Google Cloud OAuth Client ID).
 - Automated TypeScript API client generation from `/v3/api-docs`.
 - Webhook/Slack notifications for critical defects and rising failure-rate alerts.

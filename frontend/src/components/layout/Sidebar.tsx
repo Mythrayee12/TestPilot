@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
+  Building2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -249,13 +250,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          {isAdmin && (
-            <div className="pt-5">
-              {!isCollapsed && (
-                <p className="px-3 pb-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-tp-dim">
-                  Settings
-                </p>
-              )}
+          <div className="pt-5">
+            {!isCollapsed && (
+              <p className="px-3 pb-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-tp-dim">
+                Workspace
+              </p>
+            )}
+            <NavLink
+              to="/organizations"
+              onClick={onCloseMobile}
+              className={({ isActive }) => topLinkClass(isActive, isMobile)}
+            >
+              <Building2 className="h-[17px] w-[17px] shrink-0" />
+              {!isCollapsed && <span>Organizations</span>}
+              <TooltipLabel label="Organizations" show={isCollapsed} />
+            </NavLink>
+            {isAdmin && (
               <NavLink
                 to="/users"
                 onClick={onCloseMobile}
@@ -265,8 +275,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {!isCollapsed && <span>Administration</span>}
                 <TooltipLabel label="Administration" show={isCollapsed} />
               </NavLink>
-            </div>
-          )}
+            )}
+          </div>
         </nav>
 
         {/* Bottom status line */}

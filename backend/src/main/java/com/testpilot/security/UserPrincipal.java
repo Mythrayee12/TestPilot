@@ -65,8 +65,12 @@ public class UserPrincipal implements UserDetails {
         return roles;
     }
 
+    public boolean isSuperAdmin() {
+        return roles.contains(RoleName.SUPER_ADMIN);
+    }
+
     public boolean isAdmin() {
-        return roles.contains(RoleName.ADMIN);
+        return roles.contains(RoleName.ADMIN) || roles.contains(RoleName.SUPER_ADMIN);
     }
 
     @Override

@@ -20,6 +20,7 @@ const TestSuitesPage = lazy(() => import('./pages/TestSuitesPage').then((m) => (
 const TestExecutionPage = lazy(() => import('./pages/TestExecutionPage').then((m) => ({ default: m.TestExecutionPage })));
 const DefectsPage = lazy(() => import('./pages/DefectsPage').then((m) => ({ default: m.DefectsPage })));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+const OrganizationsPage = lazy(() => import('./pages/OrganizationsPage').then((m) => ({ default: m.OrganizationsPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 
 const PageLoader = () => (
@@ -60,6 +61,7 @@ export const App: React.FC = () => (
                 <Route path="/projects/:projectId/executions" element={withLayout(<TestExecutionPage />)} />
                 <Route path="/projects/:projectId/defects" element={withLayout(<DefectsPage />)} />
                 <Route path="/projects/:projectId/analytics" element={withLayout(<AnalyticsPage />)} />
+                <Route path="/organizations" element={withLayout(<OrganizationsPage />)} />
                 <Route path="/users" element={withLayout(<UsersPage />, true)} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

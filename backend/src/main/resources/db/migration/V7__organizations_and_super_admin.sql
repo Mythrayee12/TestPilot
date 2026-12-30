@@ -42,7 +42,11 @@ ALTER TABLE projects
 
 CREATE INDEX IF NOT EXISTS idx_projects_organization_id ON projects(organization_id);
 
--- Seed SUPER_ADMIN platform role idempotently.
+-- Expand role check constraint to allow SUPER_ADMIN, then seed idempotently.
+ALTER TABLE roles DROP CONSTRAINT IF EXISTS chk_roles_name;
+ALTER TABLE roles ADD CONSTRAINT chk_roles_name
+    CHECK (name IN ('SUPER_ADMIN', 'ADMIN', 'QA_ENGINEER', 'DEVELOPER'));
+
 INSERT INTO roles (name, description)
 VALUES ('SUPER_ADMIN', 'Platform super administrator with cross-organization tenant management privileges')
 ON CONFLICT (name) DO NOTHING;

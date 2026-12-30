@@ -12,6 +12,8 @@ import type {
   DefectSeverity,
   DefectStatus,
   ExecutionStatus,
+  OrganizationResponse,
+  OrganizationStatus,
   PageResponse,
   ProjectAnalytics,
   ProjectInsights,
@@ -178,6 +180,17 @@ export const api = {
       request<void>('/auth/reset-password', {
         method: 'POST',
         body: JSON.stringify({ token, newPassword }),
+      }),
+  },
+  organizations: {
+    current: () => request<OrganizationResponse>('/organizations/current'),
+    list: () => request<OrganizationResponse[]>('/organizations'),
+    create: (body: { name: string; slug: string }) =>
+      request<OrganizationResponse>('/organizations', { method: 'POST', body: JSON.stringify(body) }),
+    updateStatus: (id: string, status: OrganizationStatus) =>
+      request<OrganizationResponse>(`/organizations/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
       }),
   },
   users: {

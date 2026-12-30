@@ -1,4 +1,16 @@
-export type RoleName = 'ADMIN' | 'QA_ENGINEER' | 'DEVELOPER';
+export type RoleName = 'SUPER_ADMIN' | 'ADMIN' | 'QA_ENGINEER' | 'DEVELOPER';
+export type OrganizationStatus = 'ACTIVE' | 'SUSPENDED';
+
+export interface OrganizationResponse {
+  id: string;
+  name: string;
+  slug: string;
+  status: OrganizationStatus;
+  userCount: number;
+  projectCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
 export type ProjectRole = 'OWNER' | 'QA_LEAD' | 'QA_ENGINEER' | 'DEVELOPER' | 'VIEWER';
 export type ProjectStatus = 'ACTIVE' | 'ARCHIVED';
 export type TestPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
