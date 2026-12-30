@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   DefectComment,
@@ -14,8 +14,10 @@ import type {
 import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 import { AttachmentsPanel } from '../components/ui/AttachmentsPanel';
+import { BulkActionBar } from '../components/ui/BulkActionBar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../components/ui/ErrorState';
 import { Pagination } from '../components/ui/Pagination';
@@ -41,6 +43,11 @@ export const DefectsPage: React.FC = () => {
   const [history, setHistory] = useState<DefectHistoryItem[]>([]);
   const [newComment, setNewComment] = useState('');
   const [openCreate, setOpenCreate] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectMode, setSelectMode] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DefectResponse | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -63,6 +70,7 @@ export const DefectsPage: React.FC = () => {
         api.projects.members(projectId),
       ]);
       setDefects(res.content);
+      setSelectedIds(new Set());
       setPage(res.page);
       setTotalPages(res.totalPages);
       setTotalElements(res.totalElements);
@@ -73,8 +81,56 @@ export const DefectsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    load(0);
-  }, [projectId, statusFilter, severityFilter]);
+    const timer = setTimeout(() => {
+      load(0);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [projectId, statusFilter, severityFilter, search]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allSelected = defects.length > 0 && selectedIds.size === defects.length;
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? new Set() : new Set(defects.map((d) => d.id)));
+  };
+
+  const confirmDelete = async () => {
+    if (!projectId || !deleteTarget) return;
+    try {
+      await api.defects.delete(projectId, deleteTarget.id);
+      toast.success('Defect deleted', deleteTarget.defectKey);
+      if (selected?.id === deleteTarget.id) setSelected(null);
+      setDeleteTarget(null);
+      await load(page);
+    } catch (err) {
+      toast.error('Failed to delete defect', err instanceof Error ? err.message : undefined);
+      setDeleteTarget(null);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!projectId || selectedIds.size === 0) return;
+    setBulkDeleting(true);
+    try {
+      const res = await api.defects.bulkDelete(projectId, Array.from(selectedIds));
+      toast.success(`Deleted ${res.deletedCount} defect(s)`);
+      if (selected && selectedIds.has(selected.id)) setSelected(null);
+      setConfirmBulkDelete(false);
+      setSelectMode(false);
+      await load(0);
+    } catch (err) {
+      toast.error('Bulk delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
 
   const openDetail = async (d: DefectResponse) => {
     if (!projectId) return;
@@ -195,10 +251,30 @@ export const DefectsPage: React.FC = () => {
             })),
           ]}
         />
-        <Button variant="secondary" onClick={() => load(0)}>
-          Filter
-        </Button>
+        {defects.length > 0 && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (selectMode) {
+                setSelectMode(false);
+                setSelectedIds(new Set());
+              } else {
+                setSelectMode(true);
+              }
+            }}
+          >
+            {selectMode ? 'Done' : 'Select'}
+          </Button>
+        )}
       </Card>
+
+      <BulkActionBar
+        count={selectedIds.size}
+        label="defect"
+        onClear={() => setSelectedIds(new Set())}
+        onDelete={() => setConfirmBulkDelete(true)}
+        deleting={bulkDeleting}
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="overflow-hidden lg:col-span-3">
@@ -206,6 +282,17 @@ export const DefectsPage: React.FC = () => {
             <table className="min-w-full divide-y divide-tp-border/70 text-sm">
               <thead className="bg-tp-sidebar/80 text-left font-mono text-[11px] uppercase tracking-wider text-tp-dim">
                 <tr>
+                  {(selectMode || selectedIds.size > 0) && (
+                    <th className="w-10 px-4 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all defects"
+                        checked={allSelected}
+                        onChange={toggleSelectAll}
+                        className="h-4 w-4 rounded border-tp-border accent-tp-blue"
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3">Key</th>
                   <th className="px-4 py-3">Title</th>
                   <th className="px-4 py-3">Severity</th>
@@ -215,7 +302,7 @@ export const DefectsPage: React.FC = () => {
               <tbody className="divide-y divide-tp-border/50">
                 {defects.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-6">
+                    <td colSpan={5} className="p-6">
                       <EmptyState title="No defects reported" description="All clear — or adjust your active filters." />
                     </td>
                   </tr>
@@ -228,6 +315,17 @@ export const DefectsPage: React.FC = () => {
                         selected?.id === d.id ? 'bg-tp-blue/10' : ''
                       }`}
                     >
+                      {(selectMode || selectedIds.size > 0) && (
+                        <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${d.defectKey}`}
+                            checked={selectedIds.has(d.id)}
+                            onChange={() => toggleSelect(d.id)}
+                            className="h-4 w-4 rounded border-tp-border accent-tp-blue"
+                          />
+                        </td>
+                      )}
                       <td className="px-4 py-3 font-mono text-xs font-semibold text-tp-danger">{d.defectKey}</td>
                       <td className="px-4 py-3 font-medium text-tp-text">{d.title}</td>
                       <td className="px-4 py-3">
@@ -256,7 +354,18 @@ export const DefectsPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-xs font-semibold text-tp-danger">{selected.defectKey}</span>
-                  <StatusBadge value={selected.status} dot />
+                  <div className="flex items-center gap-2">
+                    <StatusBadge value={selected.status} dot />
+                    <button
+                      type="button"
+                      title="Delete defect"
+                      aria-label={`Delete ${selected.defectKey}`}
+                      onClick={() => setDeleteTarget(selected)}
+                      className="rounded-md p-1 text-tp-dim transition hover:bg-tp-danger/15 hover:text-tp-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <h2 className="mt-1.5 font-display text-base font-semibold text-tp-text">{selected.title}</h2>
                 <p className="mt-1 text-xs leading-relaxed text-tp-muted">{selected.description}</p>
@@ -376,6 +485,36 @@ export const DefectsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete Defect"
+        confirmLabel="Delete"
+        danger
+        description={
+          <p>
+            Permanently delete <span className="font-mono text-tp-danger">{deleteTarget?.defectKey}</span> (
+            <strong className="text-tp-text">{deleteTarget?.title}</strong>) along with its comments and history?
+          </p>
+        }
+        onConfirm={confirmDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title={`Delete ${selectedIds.size} Defect(s)`}
+        confirmLabel="Delete Selected"
+        danger
+        description={
+          <p>
+            Permanently delete <strong className="text-tp-text">{selectedIds.size}</strong> selected defect(s) along with
+            their comments and history?
+          </p>
+        }
+        onConfirm={handleBulkDelete}
+        onClose={() => setConfirmBulkDelete(false)}
+      />
     </div>
   );
 };

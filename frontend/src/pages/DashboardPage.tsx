@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Area,
-  AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip,
@@ -17,7 +17,6 @@ import { WorkflowStepper, type WorkflowStage } from '../components/ui/WorkflowSt
 import { useAuth } from '../context/AuthContext';
 
 type RangeKey = 'all' | '7d' | '30d' | '90d';
-type CompareKey = 'prev' | 'none';
 type ViewTab = 'chart' | 'table';
 
 const STATUS_STYLE: Record<string, string> = {
@@ -60,7 +59,6 @@ export const DashboardPage: React.FC = () => {
     passRate: 0,
   });
   const [range, setRange] = useState<RangeKey>('all');
-  const [compare, setCompare] = useState<CompareKey>('prev');
   const [activeTab, setActiveTab] = useState<ViewTab>('chart');
   const [hoveredStatus, setHoveredStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,16 +123,8 @@ export const DashboardPage: React.FC = () => {
       : totals.totalExecs;
     const passRate = totalRuns === 0 ? 0 : Math.round((passed / totalRuns) * 1000) / 10;
 
-    let passDelta: string | null = null;
-    if (compare === 'prev' && filteredTrends.length >= 2) {
-      const latest = filteredTrends[filteredTrends.length - 1];
-      const prev = filteredTrends[filteredTrends.length - 2];
-      const diff = Math.round((latest.passRatePercent - prev.passRatePercent) * 10) / 10;
-      passDelta = `${diff >= 0 ? '+' : ''}${diff}% vs prev cycle`;
-    }
-
-    return { passed, failed, blocked, skipped, totalRuns, passRate, passDelta };
-  }, [range, compare, filteredTrends, totals]);
+    return { passed, failed, blocked, skipped, totalRuns, passRate };
+  }, [range, filteredTrends, totals]);
 
   const primaryProject = projects[0] || null;
   const hasCases = totals.totalCases > 0;
@@ -177,7 +167,7 @@ export const DashboardPage: React.FC = () => {
       label: 'Pass Rate',
       value: hasExecs ? `${metrics.passRate}%` : '—',
       status: !hasExecs ? 'No Data' : metrics.passRate >= 85 ? 'Healthy' : 'Needs Review',
-      note: metrics.passDelta || `${metrics.passed} passed`,
+      note: `${metrics.passed} passed of ${metrics.totalRuns}`,
     },
     {
       label: 'Failed Runs',
@@ -225,17 +215,6 @@ export const DashboardPage: React.FC = () => {
               { value: '7d', label: 'Last 7 days' },
               { value: '30d', label: 'Last 30 days' },
               { value: '90d', label: 'Last 90 days' },
-            ]}
-          />
-          <Select
-            className="w-40"
-            size="sm"
-            ariaLabel="Comparison period"
-            value={compare}
-            onChange={(v) => setCompare(v as CompareKey)}
-            options={[
-              { value: 'prev', label: 'vs prev cycle' },
-              { value: 'none', label: 'No comparison' },
             ]}
           />
           <Link to="/projects" className="btn-primary !py-1.5 !text-xs">
@@ -402,27 +381,69 @@ export const DashboardPage: React.FC = () => {
                 )}
               </div>
             ) : activeTab === 'chart' ? (
-              <div className="p-5">
-                <ResponsiveContainer width="100%" height={240}>
-                  <AreaChart data={filteredTrends}>
-                    <defs>
-                      <linearGradient id="tpPassFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10D39A" stopOpacity={0.32} />
-                        <stop offset="95%" stopColor="#10D39A" stopOpacity={0.02} />
-                      </linearGradient>
-                      <linearGradient id="tpFailFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#FB7185" stopOpacity={0.26} />
-                        <stop offset="95%" stopColor="#FB7185" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-                    <XAxis dataKey="cycleName" axisLine={false} tickLine={false} />
-                    <YAxis domain={[0, 100]} unit="%" axisLine={false} tickLine={false} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="passRatePercent" name="Pass %" stroke="#10D39A" strokeWidth={2} fill="url(#tpPassFill)" />
-                    <Area type="monotone" dataKey="failureRatePercent" name="Fail %" stroke="#FB7185" strokeWidth={2} fill="url(#tpFailFill)" />
-                  </AreaChart>
-                </ResponsiveContainer>
+              <div className="overflow-x-auto p-5">
+                <div className="mb-3 flex flex-wrap items-center gap-4 text-[11px] text-tp-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#10D39A]" /> Passed
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#FB7185]" /> Failed
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#FBBF24]" /> Blocked
+                  </span>
+                </div>
+                <div style={{ minWidth: filteredTrends.length > 8 ? `${filteredTrends.length * 72}px` : '100%' }}>
+                  <ResponsiveContainer width="100%" height={240}>
+                    <BarChart data={filteredTrends} barCategoryGap="30%">
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+                      <XAxis
+                        dataKey="cycleName"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fontSize: 11, fill: 'var(--text-dim)' }}
+                        interval={0}
+                        tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 12)}…` : v)}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fontSize: 11, fill: 'var(--text-dim)' }}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'rgba(99, 179, 255, 0.08)', radius: 6 }}
+                        content={({ active, payload, label }) => {
+                          if (!active || !payload || payload.length === 0) return null;
+                          return (
+                            <div className="rounded-xl border border-tp-border bg-tp-card/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-sm">
+                              <p className="mb-1.5 font-medium text-tp-text">{label}</p>
+                              <ul className="space-y-1">
+                                {payload.map((entry) => (
+                                  <li key={String(entry.dataKey)} className="flex items-center justify-between gap-4">
+                                    <span className="inline-flex items-center gap-1.5 text-tp-muted">
+                                      <span
+                                        className="h-2 w-2 rounded-full"
+                                        style={{ backgroundColor: entry.color }}
+                                      />
+                                      {entry.name}
+                                    </span>
+                                    <span className="font-mono font-semibold tabular-nums text-tp-text">
+                                      {entry.value}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar dataKey="passed" name="Passed" stackId="a" fill="#10D39A" maxBarSize={32} />
+                      <Bar dataKey="failed" name="Failed" stackId="a" fill="#FB7185" maxBarSize={32} />
+                      <Bar dataKey="blocked" name="Blocked" stackId="a" fill="#FBBF24" radius={[4, 4, 0, 0]} maxBarSize={32} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             ) : (
               <div className="overflow-x-auto">

@@ -39,12 +39,12 @@ export const WorkflowStepper: React.FC<WorkflowStepperProps> = ({
           <span className="text-xs text-tp-dim">{projectName}</span>
         </div>
         <span className="font-mono text-[11px] text-tp-dim">
-          {projectKey} · {completedCount}/{stages.length} done
+          {projectKey} · {completedCount}/{stages.length}
         </span>
       </div>
 
-      {/* Connected horizontal 3-step chevron bar directly on the canvas (no outer box) */}
-      <div className="flex flex-col divide-y divide-tp-border overflow-hidden rounded-xl border border-tp-border bg-tp-sidebar/80 backdrop-blur-sm md:flex-row md:divide-y-0">
+      {/* Connected horizontal 3-step chevron bar with crisp visible arrow gaps */}
+      <div className="flex flex-col gap-[2px] overflow-hidden rounded-xl border border-tp-border bg-tp-border/90 md:flex-row md:gap-0">
         {stages.map((stage, idx) => {
           const isFirst = idx === 0;
           const isLast = idx === stages.length - 1;
@@ -56,17 +56,17 @@ export const WorkflowStepper: React.FC<WorkflowStepperProps> = ({
 
           const stateSurface =
             stage.status === 'completed'
-              ? 'bg-tp-success/10 hover:bg-tp-success/15'
+              ? 'bg-tp-card hover:bg-tp-elevated'
               : stage.status === 'active'
-                ? 'bg-tp-blue/10 hover:bg-tp-blue/15'
-                : 'bg-transparent hover:bg-tp-elevated/60';
+                ? 'bg-tp-card hover:bg-tp-elevated'
+                : 'bg-tp-sidebar hover:bg-tp-card';
 
           const stateText =
             stage.status === 'completed'
               ? 'text-tp-success'
               : stage.status === 'active'
                 ? 'text-tp-blue'
-                : 'text-tp-dim';
+                : 'text-tp-muted';
 
           const padClass = isFirst
             ? 'px-4 py-3.5 md:pl-5 md:pr-8'
@@ -79,7 +79,7 @@ export const WorkflowStepper: React.FC<WorkflowStepperProps> = ({
               key={stage.step}
               to={stage.to}
               className={`group relative flex flex-1 flex-col justify-between transition duration-200 focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tp-blue ${clipClass} ${stateSurface} ${padClass} ${
-                !isFirst ? 'md:-ml-3' : ''
+                !isFirst ? 'md:-ml-2.5' : ''
               }`}
             >
               <span
@@ -89,20 +89,13 @@ export const WorkflowStepper: React.FC<WorkflowStepperProps> = ({
                     ? 'bg-tp-success/80'
                     : stage.status === 'active'
                       ? 'bg-tp-blue'
-                      : 'bg-transparent group-hover:bg-tp-border-strong'
+                      : 'bg-tp-border-strong/50 group-hover:bg-tp-border-strong'
                 }`}
               />
 
-              <div className="flex items-center justify-between gap-2">
-                <span className={`font-mono text-[11px] font-semibold tracking-wider ${stateText}`}>
-                  {stage.step}
-                </span>
-                {stage.status === 'completed' && (
-                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-tp-success">
-                    Done
-                  </span>
-                )}
-              </div>
+              <span className={`font-mono text-[11px] font-semibold tracking-wider ${stateText}`}>
+                {stage.step}
+              </span>
 
               <div className="mt-1.5">
                 <p className="font-display text-sm font-semibold text-tp-text transition-colors group-hover:text-tp-blue">
@@ -118,7 +111,7 @@ export const WorkflowStepper: React.FC<WorkflowStepperProps> = ({
       {/* Thin continuous progress hairline */}
       <div className="h-[2px] w-full overflow-hidden rounded-full bg-tp-elevated">
         <div
-          className="h-full rounded-full bg-tp-blue transition-all duration-300 ease-out"
+          className="h-full rounded-full bg-tp-blue transition-all duration-300"
           style={{ width: `${progressPercent}%` }}
         />
       </div>

@@ -1,6 +1,9 @@
 package com.testpilot.testsuite.controller;
 
+import com.testpilot.common.dto.BulkDeleteDtos.BulkDeleteRequest;
+import com.testpilot.common.dto.BulkDeleteDtos.BulkDeleteResponse;
 import com.testpilot.common.dto.PageResponse;
+import com.testpilot.common.service.ResourceDeletionService;
 import com.testpilot.security.UserPrincipal;
 import com.testpilot.testsuite.dto.TestSuiteDtos.AddSuiteCaseRequest;
 import com.testpilot.testsuite.dto.TestSuiteDtos.CreateTestSuiteRequest;
@@ -38,9 +41,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TestSuiteController {
 
     private final TestSuiteService testSuiteService;
+    private final ResourceDeletionService deletionService;
 
-    public TestSuiteController(TestSuiteService testSuiteService) {
+    public TestSuiteController(TestSuiteService testSuiteService, ResourceDeletionService deletionService) {
         this.testSuiteService = testSuiteService;
+        this.deletionService = deletionService;
     }
 
     @PostMapping
@@ -134,5 +139,28 @@ public class TestSuiteController {
             @Valid @RequestBody ReorderSuiteCasesRequest request
     ) {
         return ResponseEntity.ok(testSuiteService.reorderTestCases(projectId, suiteId, request.orderedTestCaseIds()));
+    }
+
+    @DeleteMapping("/{suiteId}")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Delete a test suite not linked to any cycle")
+    public ResponseEntity<Void> deleteSuite(
+            @PathVariable UUID projectId,
+            @PathVariable UUID suiteId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        deletionService.deleteTestSuite(projectId, suiteId, principal);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/bulk-delete")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Bulk delete test suites not linked to any cycle")
+    public ResponseEntity<BulkDeleteResponse> bulkDeleteSuites(
+            @PathVariable UUID projectId,
+            @Valid @RequestBody BulkDeleteRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.ok(deletionService.bulkDeleteTestSuites(projectId, request.ids(), principal));
     }
 }

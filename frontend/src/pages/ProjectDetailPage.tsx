@@ -368,24 +368,26 @@ export const ProjectDetailPage: React.FC = () => {
       </Card>
 
       {auditLogs.length > 0 && (
-        <Card className="p-5">
-          <h2 className="mb-3 font-display text-base font-semibold text-tp-text">Recent Audit Trail</h2>
-          <ul className="divide-y divide-tp-border/60 text-xs">
-            {auditLogs.map((entry) => (
-              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="rounded border border-tp-violet/30 bg-tp-violet/10 px-2 py-0.5 font-mono text-[11px] font-medium text-violet-700 dark:text-violet-300">
-                    {formatLabel(entry.action)}
-                  </span>
-                  <span className="text-tp-dim">{formatLabel(entry.entityType)}</span>
+        <section className="space-y-3 border-t border-tp-border/70 pt-6">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-display text-sm font-semibold text-tp-text">Recent Activity</h2>
+            <span className="font-mono text-[11px] text-tp-dim">Latest {Math.min(auditLogs.length, 8)}</span>
+          </div>
+          <ul className="divide-y divide-tp-border/50 text-xs">
+            {auditLogs.slice(0, 8).map((entry) => (
+              <li key={entry.id} className="flex items-center justify-between gap-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-tp-blue/80" aria-hidden="true" />
+                  <span className="truncate font-medium text-tp-text">{formatLabel(entry.action)}</span>
+                  <span className="hidden text-tp-dim sm:inline">· {formatLabel(entry.entityType)}</span>
                 </div>
-                <span className="font-mono text-[10px] text-tp-dim">
+                <span className="shrink-0 font-mono text-[10px] text-tp-dim">
                   {formatUtcTimestamp(entry.createdAt)}
                 </span>
               </li>
             ))}
           </ul>
-        </Card>
+        </section>
       )}
 
       <Modal

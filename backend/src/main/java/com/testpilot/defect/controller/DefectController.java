@@ -1,6 +1,9 @@
 package com.testpilot.defect.controller;
 
+import com.testpilot.common.dto.BulkDeleteDtos.BulkDeleteRequest;
+import com.testpilot.common.dto.BulkDeleteDtos.BulkDeleteResponse;
 import com.testpilot.common.dto.PageResponse;
+import com.testpilot.common.service.ResourceDeletionService;
 import com.testpilot.defect.dto.DefectDtos.AddDefectCommentRequest;
 import com.testpilot.defect.dto.DefectDtos.CreateDefectRequest;
 import com.testpilot.defect.dto.DefectDtos.DefectCommentResponse;
@@ -26,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,9 +46,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class DefectController {
 
     private final DefectService defectService;
+    private final ResourceDeletionService deletionService;
 
-    public DefectController(DefectService defectService) {
+    public DefectController(DefectService defectService, ResourceDeletionService deletionService) {
         this.defectService = defectService;
+        this.deletionService = deletionService;
     }
 
     @PostMapping
@@ -143,5 +149,28 @@ public class DefectController {
             @PathVariable UUID defectId
     ) {
         return ResponseEntity.ok(defectService.listHistory(projectId, defectId));
+    }
+
+    @DeleteMapping("/{defectId}")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Delete a defect along with its comments and history")
+    public ResponseEntity<Void> deleteDefect(
+            @PathVariable UUID projectId,
+            @PathVariable UUID defectId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        deletionService.deleteDefect(projectId, defectId, principal);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/bulk-delete")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Bulk delete defects")
+    public ResponseEntity<BulkDeleteResponse> bulkDeleteDefects(
+            @PathVariable UUID projectId,
+            @Valid @RequestBody BulkDeleteRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.ok(deletionService.bulkDeleteDefects(projectId, request.ids(), principal));
     }
 }

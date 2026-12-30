@@ -1,6 +1,9 @@
 package com.testpilot.testcase.controller;
 
+import com.testpilot.common.dto.BulkDeleteDtos.BulkDeleteRequest;
+import com.testpilot.common.dto.BulkDeleteDtos.BulkDeleteResponse;
 import com.testpilot.common.dto.PageResponse;
+import com.testpilot.common.service.ResourceDeletionService;
 import com.testpilot.security.UserPrincipal;
 import com.testpilot.testcase.dto.TestCaseDtos.CreateTestCaseRequest;
 import com.testpilot.testcase.dto.TestCaseDtos.TestCaseDetailResponse;
@@ -24,6 +27,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,9 +43,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TestCaseController {
 
     private final TestCaseService testCaseService;
+    private final ResourceDeletionService deletionService;
 
-    public TestCaseController(TestCaseService testCaseService) {
+    public TestCaseController(TestCaseService testCaseService, ResourceDeletionService deletionService) {
         this.testCaseService = testCaseService;
+        this.deletionService = deletionService;
     }
 
     @PostMapping
@@ -127,5 +133,28 @@ public class TestCaseController {
             @PathVariable UUID testCaseId
     ) {
         return ResponseEntity.ok(testCaseService.getVersionHistory(projectId, testCaseId));
+    }
+
+    @DeleteMapping("/{testCaseId}")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Delete a test case without execution history")
+    public ResponseEntity<Void> delete(
+            @PathVariable UUID projectId,
+            @PathVariable UUID testCaseId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        deletionService.deleteTestCase(projectId, testCaseId, principal);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/bulk-delete")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Bulk delete test cases without execution history")
+    public ResponseEntity<BulkDeleteResponse> bulkDelete(
+            @PathVariable UUID projectId,
+            @Valid @RequestBody BulkDeleteRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.ok(deletionService.bulkDeleteTestCases(projectId, request.ids(), principal));
     }
 }

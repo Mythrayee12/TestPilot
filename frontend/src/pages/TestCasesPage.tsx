@@ -1,20 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Archive, Copy, Eye, History, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, Copy, Download, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   ProjectModuleResponse,
   TestCaseDetail,
   TestCaseStatus,
   TestCaseSummary,
-  TestCaseVersion,
   TestPriority,
   TestStep,
   TestType,
 } from '../api/types';
 import { Modal } from '../components/Modal';
+import { OpenApiGeneratorModal } from '../components/OpenApiGeneratorModal';
+import {
+  TestCaseDetailDrawer,
+  httpMethodBadgeClass,
+  parseHttpMethodTitle,
+} from '../components/TestCaseDetailDrawer';
 import { StatusBadge } from '../components/StatusBadge';
-import { AttachmentsPanel } from '../components/ui/AttachmentsPanel';
+import { BulkActionBar } from '../components/ui/BulkActionBar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -26,6 +31,7 @@ import { Select } from '../components/ui/Select';
 import { TableSkeleton } from '../components/ui/Skeleton';
 import { useToast } from '../context/ToastContext';
 import { formatLabel } from '../utils/format';
+import { downloadTextFile, generatePlaywrightSpec } from '../utils/playwrightExport';
 
 export const TestCasesPage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
@@ -39,16 +45,23 @@ export const TestCasesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TestCaseStatus | ''>('');
   const [priorityFilter, setPriorityFilter] = useState<TestPriority | ''>('');
+  const [typeFilter, setTypeFilter] = useState<TestType | ''>('');
+  const [moduleFilter, setModuleFilter] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   const [openCreate, setOpenCreate] = useState(false);
+  const [openGenerator, setOpenGenerator] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [editingCaseKey, setEditingCaseKey] = useState('');
   const [detailCase, setDetailCase] = useState<TestCaseDetail | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<TestCaseSummary | null>(null);
-  const [versions, setVersions] = useState<TestCaseVersion[] | null>(null);
-  const [versionTitle, setVersionTitle] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<TestCaseSummary | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectMode, setSelectMode] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -73,12 +86,15 @@ export const TestCasesPage: React.FC = () => {
           search,
           status: statusFilter || undefined,
           priority: priorityFilter || undefined,
+          testType: typeFilter || undefined,
+          moduleId: moduleFilter || undefined,
           page: targetPage,
           size: 20,
         }),
         api.projects.modules(projectId),
       ]);
       setCases(c.content);
+      setSelectedIds(new Set());
       setPage(c.page);
       setTotalPages(c.totalPages);
       setTotalElements(c.totalElements);
@@ -91,8 +107,18 @@ export const TestCasesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    load(0);
-  }, [projectId, statusFilter, priorityFilter]);
+    const timer = setTimeout(() => {
+      load(0);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [projectId, statusFilter, priorityFilter, typeFilter, moduleFilter, search]);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const close = () => setOpenMenuId(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [openMenuId]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -191,11 +217,83 @@ export const TestCasesPage: React.FC = () => {
     }
   };
 
-  const viewHistory = async (tc: TestCaseSummary) => {
+  const approveDraft = async (tc: TestCaseDetail) => {
     if (!projectId) return;
-    const list = await api.testCases.versions(projectId, tc.id);
-    setVersionTitle(`${tc.caseKey} — ${tc.title}`);
-    setVersions(list);
+    try {
+      const updated = await api.testCases.update(projectId, tc.id, {
+        moduleId: tc.moduleId || undefined,
+        title: tc.title,
+        description: tc.description || undefined,
+        preconditions: tc.preconditions || undefined,
+        priority: tc.priority,
+        testType: tc.testType,
+        status: 'ACTIVE',
+        changeSummary: 'Approved draft test case',
+        version: tc.version,
+        steps: tc.steps.map((s) => ({
+          action: s.action,
+          expectedResult: s.expectedResult,
+          testData: s.testData || '',
+        })),
+      });
+      setDetailCase(updated);
+      toast.success('Draft approved', updated.caseKey);
+      await load(page);
+    } catch (err) {
+      toast.error('Failed to approve draft', err instanceof Error ? err.message : undefined);
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allSelected = cases.length > 0 && selectedIds.size === cases.length;
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? new Set() : new Set(cases.map((c) => c.id)));
+  };
+
+  const confirmDelete = async () => {
+    if (!projectId || !deleteTarget) return;
+    try {
+      await api.testCases.delete(projectId, deleteTarget.id);
+      toast.success('Test case deleted', deleteTarget.caseKey);
+      if (detailCase?.id === deleteTarget.id) setDetailCase(null);
+      setDeleteTarget(null);
+      await load(page);
+    } catch (err) {
+      toast.error('Cannot delete test case', err instanceof Error ? err.message : undefined);
+      setDeleteTarget(null);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!projectId || selectedIds.size === 0) return;
+    setBulkDeleting(true);
+    try {
+      const res = await api.testCases.bulkDelete(projectId, Array.from(selectedIds));
+      if (res.deletedCount > 0) {
+        toast.success(
+          `Deleted ${res.deletedCount} test case(s)`,
+          res.skippedCount > 0 ? `Skipped ${res.skippedCount} with execution history` : undefined,
+        );
+      } else {
+        toast.error('No test cases deleted', res.skippedReasons[0] || 'Selected cases have execution history.');
+      }
+      if (detailCase && selectedIds.has(detailCase.id)) setDetailCase(null);
+      setConfirmBulkDelete(false);
+      setSelectMode(false);
+      await load(0);
+    } catch (err) {
+      toast.error('Bulk delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkDeleting(false);
+    }
   };
 
   const confirmArchive = async () => {
@@ -203,6 +301,7 @@ export const TestCasesPage: React.FC = () => {
     try {
       await api.testCases.archive(projectId, archiveTarget.id);
       toast.info('Test case archived', archiveTarget.caseKey);
+      if (detailCase?.id === archiveTarget.id) setDetailCase(null);
       setArchiveTarget(null);
       await load(page);
     } catch (err) {
@@ -219,62 +318,138 @@ export const TestCasesPage: React.FC = () => {
             Author structured test steps, immutable version history, and reusable scenarios
           </p>
         </div>
-        <Button
-          onClick={() => {
-            resetForm();
-            setOpenCreate(true);
-          }}
-        >
-          <Plus className="h-4 w-4" /> New Test Case
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {cases.length > 0 && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (selectMode) {
+                  setSelectMode(false);
+                  setSelectedIds(new Set());
+                } else {
+                  setSelectMode(true);
+                }
+              }}
+            >
+              {selectMode ? 'Done' : 'Select'}
+            </Button>
+          )}
+          {cases.length > 0 && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const label = typeFilter ? `${formatLabel(typeFilter)} Tests` : 'TestPilot Filtered Suite';
+                const content = generatePlaywrightSpec(label, cases);
+                downloadTextFile(`testpilot-${(typeFilter || 'suite').toLowerCase()}.spec.ts`, content);
+                toast.success(`Exported ${cases.length} test(s) to Playwright spec`);
+              }}
+            >
+              <Download className="h-4 w-4" /> Export Spec
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => setOpenGenerator(true)}>
+            Generate Workflows
+          </Button>
+          <Button
+            onClick={() => {
+              resetForm();
+              setOpenCreate(true);
+            }}
+          >
+            <Plus className="h-4 w-4" /> New Test Case
+          </Button>
+        </div>
       </div>
 
       {error && <ErrorState message={error} onRetry={() => load(page)} />}
 
-      <Card className="flex flex-wrap items-center gap-3 p-4">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-tp-dim" />
-          <input
-            className="input pl-9"
-            placeholder="Search by key or title..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && load(0)}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-tp-border/80 bg-tp-sidebar/80 p-1">
+          {(
+            [
+              { value: '', label: 'All' },
+              { value: 'ACTIVE', label: 'Active' },
+              { value: 'DRAFT', label: 'Draft' },
+              { value: 'ARCHIVED', label: 'Archived' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.label}
+              type="button"
+              onClick={() => setStatusFilter(tab.value as TestCaseStatus | '')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                statusFilter === tab.value
+                  ? 'bg-tp-card text-tp-text shadow-sm'
+                  : 'text-tp-muted hover:text-tp-text'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[240px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-tp-dim" />
+            <input
+              className="input pl-9"
+              placeholder="Search by key or title..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <Select
+            className="w-36"
+            ariaLabel="Filter by type"
+            value={typeFilter}
+            onChange={(v) => setTypeFilter(v as TestType | '')}
+            options={[
+              { value: '', label: 'All types' },
+              ...['FUNCTIONAL', 'REGRESSION', 'SMOKE', 'INTEGRATION', 'E2E', 'SECURITY', 'PERFORMANCE'].map((t) => ({
+                value: t,
+                label: formatLabel(t),
+              })),
+            ]}
+          />
+          {modules.length > 0 && (
+            <Select
+              className="w-40"
+              ariaLabel="Filter by module"
+              value={moduleFilter}
+              onChange={(v) => setModuleFilter(v)}
+              options={[
+                { value: '', label: 'All modules' },
+                ...modules.map((m) => ({ value: m.id, label: m.name })),
+              ]}
+            />
+          )}
+          <Select
+            className="w-36"
+            ariaLabel="Filter by priority"
+            value={priorityFilter}
+            onChange={(v) => setPriorityFilter(v as TestPriority | '')}
+            options={[
+              { value: '', label: 'All priorities' },
+              ...['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((p) => ({
+                value: p,
+                label: formatLabel(p),
+              })),
+            ]}
           />
         </div>
-        <Select
-          className="w-40"
-          ariaLabel="Filter by status"
-          value={statusFilter}
-          onChange={(v) => setStatusFilter(v as TestCaseStatus | '')}
-          options={[
-            { value: '', label: 'All statuses' },
-            { value: 'ACTIVE', label: 'Active' },
-            { value: 'DRAFT', label: 'Draft' },
-            { value: 'ARCHIVED', label: 'Archived' },
-          ]}
-        />
-        <Select
-          className="w-40"
-          ariaLabel="Filter by priority"
-          value={priorityFilter}
-          onChange={(v) => setPriorityFilter(v as TestPriority | '')}
-          options={[
-            { value: '', label: 'All priorities' },
-            ...['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((p) => ({
-              value: p,
-              label: formatLabel(p),
-            })),
-          ]}
-        />
-        <Button variant="secondary" onClick={() => load(0)}>
-          Filter
-        </Button>
-      </Card>
+      </div>
+
+      <BulkActionBar
+        count={selectedIds.size}
+        label="test case"
+        onClear={() => setSelectedIds(new Set())}
+        onDelete={() => setConfirmBulkDelete(true)}
+        deleting={bulkDeleting}
+      />
 
       {loading ? (
         <Card className="overflow-hidden">
-          <TableSkeleton rows={6} cols={7} />
+          <TableSkeleton rows={6} cols={6} />
         </Card>
       ) : cases.length === 0 ? (
         <EmptyState
@@ -292,76 +467,138 @@ export const TestCasesPage: React.FC = () => {
           }
         />
       ) : (
-        <Card className="overflow-hidden">
+        <Card className="overflow-visible">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-tp-border/70 text-sm">
               <thead className="bg-tp-sidebar/80 text-left font-mono text-[11px] uppercase tracking-wider text-tp-dim">
                 <tr>
-                  <th className="px-4 py-3">Key</th>
+                  {(selectMode || selectedIds.size > 0) && (
+                    <th className="w-10 px-4 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all test cases"
+                        checked={allSelected}
+                        onChange={toggleSelectAll}
+                        className="h-4 w-4 rounded border-tp-border accent-tp-blue"
+                      />
+                    </th>
+                  )}
+                  <th className="w-32 px-4 py-3">Key</th>
                   <th className="px-4 py-3">Title</th>
-                  <th className="px-4 py-3">Module</th>
-                  <th className="px-4 py-3">Priority</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Ver</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="w-28 px-4 py-3">Priority</th>
+                  <th className="w-28 px-4 py-3">Status</th>
+                  <th className="w-16 px-4 py-3 text-right"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-tp-border/50">
-                {cases.map((tc) => (
-                  <tr key={tc.id} className="transition hover:bg-tp-elevated/45">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-tp-blue">{tc.caseKey}</td>
-                    <td className="px-4 py-3 font-medium text-tp-text">{tc.title}</td>
-                    <td className="px-4 py-3 text-xs text-tp-dim">{tc.moduleName || '—'}</td>
-                    <td className="px-4 py-3">
-                      <PriorityIndicator value={tc.priority} />
-                    </td>
-                    <td className="px-4 py-3 text-xs text-tp-muted">{formatLabel(tc.testType)}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-tp-dim">v{tc.currentVersion}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge value={tc.status} dot />
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
-                        <button type="button" title="View Details" onClick={() => viewDetails(tc)} className="rounded-md p-1.5 text-tp-dim transition hover:bg-tp-elevated hover:text-tp-text">
-                          <Eye className="h-4 w-4" />
-                        </button>
-                        {tc.status !== 'ARCHIVED' && (
-                          <button type="button" title="Edit Test Case" onClick={() => openEditModal(tc)} className="rounded-md p-1.5 text-tp-dim transition hover:bg-tp-blue/15 hover:text-tp-blue">
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                        )}
-                        <button type="button" title="Version History" onClick={() => viewHistory(tc)} className="rounded-md p-1.5 text-tp-dim transition hover:bg-tp-elevated hover:text-tp-violet">
-                          <History className="h-4 w-4" />
-                        </button>
+                {cases.map((tc) => {
+                  const { method, cleanTitle } = parseHttpMethodTitle(tc.title);
+                  const isSelected = detailCase?.id === tc.id;
+                  return (
+                    <tr
+                      key={tc.id}
+                      onClick={() => viewDetails(tc)}
+                      className={`cursor-pointer transition ${
+                        isSelected ? 'bg-tp-blue/10' : 'hover:bg-tp-elevated/45'
+                      }`}
+                    >
+                      {(selectMode || selectedIds.size > 0) && (
+                        <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${tc.caseKey}`}
+                            checked={selectedIds.has(tc.id)}
+                            onChange={() => toggleSelect(tc.id)}
+                            className="h-4 w-4 rounded border-tp-border accent-tp-blue"
+                          />
+                        </td>
+                      )}
+                      <td className="px-4 py-3.5 font-mono text-xs font-semibold text-tp-blue">{tc.caseKey}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2">
+                          {method && (
+                            <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${httpMethodBadgeClass(method)}`}>
+                              {method}
+                            </span>
+                          )}
+                          <span className="font-medium text-tp-text">{cleanTitle}</span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-tp-dim">
+                          {formatLabel(tc.testType)}
+                          {tc.moduleName ? ` · ${tc.moduleName}` : ''} · v{tc.currentVersion}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <PriorityIndicator value={tc.priority} />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusBadge value={tc.status} dot />
+                      </td>
+                      <td className="relative px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
-                          title="Duplicate"
-                          onClick={() =>
-                            projectId &&
-                            api.testCases.duplicate(projectId, tc.id).then(() => {
-                              toast.success('Test case duplicated');
-                              load(0);
-                            })
-                          }
+                          aria-label={`Actions for ${tc.caseKey}`}
+                          onClick={() => setOpenMenuId(openMenuId === tc.id ? null : tc.id)}
                           className="rounded-md p-1.5 text-tp-dim transition hover:bg-tp-elevated hover:text-tp-text"
                         >
-                          <Copy className="h-4 w-4" />
+                          <MoreHorizontal className="h-4 w-4" />
                         </button>
-                        {tc.status !== 'ARCHIVED' && (
-                          <button
-                            type="button"
-                            title="Archive"
-                            onClick={() => setArchiveTarget(tc)}
-                            className="rounded-md p-1.5 text-tp-dim transition hover:bg-tp-danger/15 hover:text-tp-danger"
-                          >
-                            <Archive className="h-4 w-4" />
-                          </button>
+                        {openMenuId === tc.id && (
+                          <div className="absolute right-4 top-12 z-30 w-40 rounded-xl border border-tp-border bg-tp-card p-1.5 text-left shadow-xl">
+                            {tc.status !== 'ARCHIVED' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  openEditModal(tc);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-tp-text transition hover:bg-tp-elevated"
+                              >
+                                <Pencil className="h-3.5 w-3.5 text-tp-blue" /> Edit
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                projectId &&
+                                  api.testCases.duplicate(projectId, tc.id).then(() => {
+                                    toast.success('Test case duplicated');
+                                    load(0);
+                                  });
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-tp-text transition hover:bg-tp-elevated"
+                            >
+                              <Copy className="h-3.5 w-3.5 text-tp-muted" /> Duplicate
+                            </button>
+                            {tc.status !== 'ARCHIVED' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setArchiveTarget(tc);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-tp-warning transition hover:bg-tp-warning/10"
+                              >
+                                <Archive className="h-3.5 w-3.5" /> Archive
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setDeleteTarget(tc);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-tp-danger transition hover:bg-tp-danger/10"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </button>
+                          </div>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -369,58 +606,22 @@ export const TestCasesPage: React.FC = () => {
         </Card>
       )}
 
-      {/* Details Modal */}
-      <Modal
-        title={detailCase ? `${detailCase.caseKey} — ${detailCase.title}` : 'Test Case Details'}
-        open={detailCase !== null}
-        onClose={() => setDetailCase(null)}
-        wide
-      >
-        {detailCase && (
-          <div className="space-y-4 text-sm">
-            <div className="flex flex-wrap items-center gap-3">
-              <StatusBadge value={detailCase.status} dot />
-              <PriorityIndicator value={detailCase.priority} />
-              <span className="font-mono text-xs text-tp-dim">
-                {formatLabel(detailCase.testType)} · v{detailCase.currentVersion}
-              </span>
-              {detailCase.moduleName && (
-                <span className="rounded border border-tp-border bg-tp-sidebar px-2 py-0.5 text-xs text-tp-muted">
-                  {detailCase.moduleName}
-                </span>
-              )}
-            </div>
-            {detailCase.description && <p className="text-tp-muted">{detailCase.description}</p>}
-            {detailCase.preconditions && (
-              <div className="rounded-lg border border-tp-border bg-tp-sidebar/70 p-3 text-xs">
-                <p className="font-mono uppercase tracking-wider text-tp-dim">Preconditions</p>
-                <p className="mt-1 text-tp-text">{detailCase.preconditions}</p>
-              </div>
-            )}
-            <div>
-              <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-tp-dim">
-                Steps ({detailCase.steps.length})
-              </p>
-              <ol className="space-y-2">
-                {detailCase.steps.map((s) => (
-                  <li key={s.stepNumber} className="grid grid-cols-1 gap-2 rounded-lg border border-tp-border bg-tp-sidebar/60 p-3 text-xs sm:grid-cols-2">
-                    <div>
-                      <span className="font-mono font-semibold text-tp-blue">#{s.stepNumber}</span>{' '}
-                      <span className="text-tp-text">{s.action}</span>
-                    </div>
-                    <div className="text-tp-success">→ {s.expectedResult}</div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-            {projectId && (
-              <div className="border-t border-tp-border/70 pt-4">
-                <AttachmentsPanel projectId={projectId} entityType="TEST_CASE" entityId={detailCase.id} />
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
+      {projectId && (
+        <TestCaseDetailDrawer
+          projectId={projectId}
+          testCase={detailCase}
+          onClose={() => setDetailCase(null)}
+          onEdit={(tc) => openEditModal(tc)}
+          onApproveDraft={approveDraft}
+          onDuplicate={async (tc) => {
+            await api.testCases.duplicate(projectId, tc.id);
+            toast.success('Test case duplicated');
+            await load(0);
+          }}
+          onArchive={(tc) => setArchiveTarget(tc)}
+          onDelete={(tc) => setDeleteTarget(tc)}
+        />
+      )}
 
       {/* Create / Edit Modal */}
       <Modal
@@ -558,21 +759,12 @@ export const TestCasesPage: React.FC = () => {
         </form>
       </Modal>
 
-      <Modal title={`Version History — ${versionTitle}`} open={versions !== null} onClose={() => setVersions(null)} wide>
-        <div className="space-y-2.5">
-          {versions?.map((v) => (
-            <div key={v.id} className="rounded-lg border border-tp-border bg-tp-sidebar/70 p-3.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="rounded border border-tp-violet/30 bg-tp-violet/10 px-2 py-0.5 font-mono font-semibold text-tp-violet">
-                  v{v.versionNumber}
-                </span>
-                <span className="font-mono text-[10px] text-tp-dim">{new Date(v.createdAt).toLocaleString()}</span>
-              </div>
-              <p className="mt-2 text-tp-text">{v.changeSummary || 'Updated test case'}</p>
-            </div>
-          ))}
-        </div>
-      </Modal>
+      <OpenApiGeneratorModal
+        open={openGenerator}
+        projectId={projectId || ''}
+        onClose={() => setOpenGenerator(false)}
+        onGenerated={() => load(0)}
+      />
 
       <ConfirmDialog
         open={archiveTarget !== null}
@@ -588,6 +780,37 @@ export const TestCasesPage: React.FC = () => {
         }
         onConfirm={confirmArchive}
         onClose={() => setArchiveTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete Test Case"
+        confirmLabel="Delete"
+        danger
+        description={
+          <p>
+            Permanently delete <span className="font-mono text-tp-blue">{deleteTarget?.caseKey}</span> (
+            <strong className="text-tp-text">{deleteTarget?.title}</strong>)? Cases with execution history cannot be
+            deleted and should be archived instead.
+          </p>
+        }
+        onConfirm={confirmDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title={`Delete ${selectedIds.size} Test Case(s)`}
+        confirmLabel="Delete Selected"
+        danger
+        description={
+          <p>
+            Permanently delete <strong className="text-tp-text">{selectedIds.size}</strong> selected test case(s)? Any
+            case with existing execution history will be automatically skipped.
+          </p>
+        }
+        onConfirm={handleBulkDelete}
+        onClose={() => setConfirmBulkDelete(false)}
       />
     </div>
   );

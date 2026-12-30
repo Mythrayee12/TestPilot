@@ -16,7 +16,7 @@ import {
 import { api } from '../api/client';
 import type { ProjectAnalytics, ProjectInsights } from '../api/types';
 import { StatusBadge } from '../components/StatusBadge';
-import { Card, MetricCard } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import { ErrorState } from '../components/ui/ErrorState';
 import { Skeleton } from '../components/ui/Skeleton';
 import { formatLabel } from '../utils/format';
@@ -106,32 +106,44 @@ export const AnalyticsPage: React.FC = () => {
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard
-          label="Total Test Cases"
-          value={analytics.totalTestCases}
-          hint={`${analytics.activeTestCases} active · ${analytics.archivedTestCases} archived`}
-          accent="blue"
-        />
-        <MetricCard
-          label="Pass Rate"
-          value={`${analytics.passPercentage}%`}
-          hint={`${analytics.totalExecutions} total runs`}
-          accent="success"
-        />
-        <MetricCard
-          label="Failure Rate"
-          value={`${analytics.failurePercentage}%`}
-          hint={`${analytics.executionsByStatus.FAIL || 0} failed runs`}
-          accent="danger"
-        />
-        <MetricCard
-          label="Avg Resolution"
-          value={analytics.avgResolutionHours == null ? '—' : `${analytics.avgResolutionHours}h`}
-          hint={`${analytics.resolvedDefects} of ${analytics.totalDefects} resolved`}
-          accent="violet"
-        />
-      </div>
+      <section
+        aria-label="Key analytics metrics"
+        className="grid grid-cols-2 border-y border-tp-border/80 sm:grid-cols-4 sm:divide-x sm:divide-tp-border/80"
+      >
+        {[
+          {
+            label: 'Total Test Cases',
+            value: analytics.totalTestCases,
+            hint: `${analytics.activeTestCases} active · ${analytics.archivedTestCases} archived`,
+          },
+          {
+            label: 'Pass Rate',
+            value: `${analytics.passPercentage}%`,
+            hint: `${analytics.totalExecutions} total runs`,
+          },
+          {
+            label: 'Failure Rate',
+            value: `${analytics.failurePercentage}%`,
+            hint: `${analytics.executionsByStatus.FAIL || 0} failed runs`,
+          },
+          {
+            label: 'Avg Resolution',
+            value: analytics.avgResolutionHours == null ? '—' : `${analytics.avgResolutionHours}h`,
+            hint: `${analytics.resolvedDefects} of ${analytics.totalDefects} resolved`,
+          },
+        ].map((k, idx) => (
+          <div
+            key={k.label}
+            className={`py-5 ${idx % 2 === 1 ? 'pl-5' : 'pr-4'} sm:px-6 sm:first:pl-0 sm:last:pr-0`}
+          >
+            <p className="text-xs font-medium text-tp-muted">{k.label}</p>
+            <p className="mt-2 font-display text-3xl font-semibold leading-none tracking-tight tabular-nums text-tp-text sm:text-[34px]">
+              {k.value}
+            </p>
+            <p className="mt-2 truncate text-xs text-tp-dim">{k.hint}</p>
+          </div>
+        ))}
+      </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="p-5">

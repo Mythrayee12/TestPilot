@@ -238,8 +238,43 @@ export const api = {
       request<TestCaseDetail>(`/projects/${projectId}/test-cases/${id}/duplicate`, { method: 'POST' }),
     archive: (projectId: string, id: string) =>
       request<TestCaseDetail>(`/projects/${projectId}/test-cases/${id}/archive`, { method: 'POST' }),
+    delete: (projectId: string, id: string) =>
+      request<void>(`/projects/${projectId}/test-cases/${id}`, { method: 'DELETE' }),
+    bulkDelete: (projectId: string, ids: string[]) =>
+      request<{ deletedCount: number; skippedCount: number; skippedReasons: string[] }>(
+        `/projects/${projectId}/test-cases/bulk-delete`,
+        { method: 'POST', body: JSON.stringify({ ids }) },
+      ),
     versions: (projectId: string, id: string) =>
       request<TestCaseVersion[]>(`/projects/${projectId}/test-cases/${id}/versions`),
+    generateFromOpenApi: (
+      projectId: string,
+      body: { openApiJson: string; includeNegativeCases?: boolean; maxEndpoints?: number },
+    ) =>
+      request<{
+        totalEndpointsScanned: number;
+        createdCount: number;
+        created: { id: string; caseKey: string; title: string; method: string; path: string; category: string }[];
+      }>(`/projects/${projectId}/test-cases/generate/openapi`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    generateFromDiscovery: (
+      projectId: string,
+      body: {
+        pages: { url: string; title?: string; forms?: { name?: string; fields?: string[] }[]; buttons?: string[] }[];
+        includeNegativeCases?: boolean;
+        maxPages?: number;
+      },
+    ) =>
+      request<{
+        totalEndpointsScanned: number;
+        createdCount: number;
+        created: { id: string; caseKey: string; title: string; method: string; path: string; category: string }[];
+      }>(`/projects/${projectId}/test-cases/generate/discovery`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
   },
   suites: {
     list: (projectId: string, search?: string) =>
@@ -250,6 +285,13 @@ export const api = {
       request<TestSuiteDetail>(`/projects/${projectId}/test-suites`, { method: 'POST', body: JSON.stringify(body) }),
     archive: (projectId: string, suiteId: string) =>
       request<TestSuiteDetail>(`/projects/${projectId}/test-suites/${suiteId}/archive`, { method: 'POST' }),
+    delete: (projectId: string, suiteId: string) =>
+      request<void>(`/projects/${projectId}/test-suites/${suiteId}`, { method: 'DELETE' }),
+    bulkDelete: (projectId: string, ids: string[]) =>
+      request<{ deletedCount: number; skippedCount: number; skippedReasons: string[] }>(
+        `/projects/${projectId}/test-suites/bulk-delete`,
+        { method: 'POST', body: JSON.stringify({ ids }) },
+      ),
     addCase: (projectId: string, suiteId: string, testCaseId: string) =>
       request<TestSuiteDetail>(`/projects/${projectId}/test-suites/${suiteId}/cases`, {
         method: 'POST',
@@ -312,6 +354,13 @@ export const api = {
       }),
     history: (projectId: string, defectId: string) =>
       request<DefectHistoryItem[]>(`/projects/${projectId}/defects/${defectId}/history`),
+    delete: (projectId: string, defectId: string) =>
+      request<void>(`/projects/${projectId}/defects/${defectId}`, { method: 'DELETE' }),
+    bulkDelete: (projectId: string, ids: string[]) =>
+      request<{ deletedCount: number; skippedCount: number; skippedReasons: string[] }>(
+        `/projects/${projectId}/defects/bulk-delete`,
+        { method: 'POST', body: JSON.stringify({ ids }) },
+      ),
   },
   automation: {
     clients: (projectId: string) =>
