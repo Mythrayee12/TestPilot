@@ -1,0 +1,33 @@
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    validate-on-migrate: true
+
+app:
+  jwt:
+    # Explicit test-only secret; never used outside automated tests.
+    secret: testpilot-integration-test-only-signing-key-minimum-32-bytes-long!
+    issuer: testpilot-api-test
+    access-expiration-seconds: 900
+    refresh-expiration-seconds: 604800
+  cors:
+    allowed-origins: http://localhost:5173
+  bootstrap-admin:
+    enabled: false
+  mail:
+    enabled: false
+    require-verification: false
+    from: no-reply@testpilot.local
+    frontend-base-url: http://localhost:3000
+    verification-expiration-hours: 24
+  rate-limit:
+    enabled: false
+
+logging:
+  level:
+    com.testpilot: DEBUG
+    org.springframework.security: WARN
