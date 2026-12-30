@@ -59,4 +59,40 @@ public final class WorkflowGeneratorDtos {
             Integer maxPages
     ) {
     }
+
+    public record GenerateFromAiRequest(
+            @NotBlank(message = "Prompt or feature description is required")
+            String prompt,
+            @Min(1) @Max(15)
+            Integer maxCases
+    ) {
+    }
+
+    public record GenerateScriptRequest(
+            String targetUrl,
+            String appContext
+    ) {
+    }
+
+    public record GenerateScriptResponse(
+            String caseKey,
+            String filename,
+            String script
+    ) {
+    }
+
+    public record RunScriptRequest(
+            @NotBlank(message = "Playwright script is required")
+            String script,
+            String filename
+    ) {
+    }
+
+    public record RunScriptResponse(
+            String status,
+            long durationMs,
+            String output,
+            String errorMessage
+    ) {
+    }
 }

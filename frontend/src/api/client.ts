@@ -275,6 +275,29 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(body),
       }),
+    generateFromAi: (projectId: string, body: { prompt: string; maxCases?: number }) =>
+      request<{
+        totalEndpointsScanned: number;
+        createdCount: number;
+        created: { id: string; caseKey: string; title: string; method: string; path: string; category: string }[];
+      }>(`/projects/${projectId}/test-cases/generate/ai`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    generatePlaywrightScript: (
+      projectId: string,
+      testCaseId: string,
+      body: { targetUrl?: string; appContext?: string },
+    ) =>
+      request<{ caseKey: string; filename: string; script: string }>(
+        `/projects/${projectId}/test-cases/generate/ai/playwright-script/${testCaseId}`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    runPlaywrightScript: (projectId: string, body: { script: string; filename?: string }) =>
+      request<{ status: 'PASS' | 'FAIL'; durationMs: number; output: string; errorMessage: string | null }>(
+        `/projects/${projectId}/test-cases/generate/run-script`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
   },
   suites: {
     list: (projectId: string, search?: string) =>

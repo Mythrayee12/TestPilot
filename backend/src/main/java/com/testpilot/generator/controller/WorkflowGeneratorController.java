@@ -1,8 +1,19 @@
 package com.testpilot.generator.controller;
 
+import com.testpilot.common.exception.BusinessRuleException;
+import com.testpilot.generator.dto.WorkflowGeneratorDtos.GenerateFromAiRequest;
 import com.testpilot.generator.dto.WorkflowGeneratorDtos.GenerateFromDiscoveryRequest;
 import com.testpilot.generator.dto.WorkflowGeneratorDtos.GenerateFromOpenApiRequest;
+import com.testpilot.generator.dto.WorkflowGeneratorDtos.GenerateScriptRequest;
+import com.testpilot.generator.dto.WorkflowGeneratorDtos.GenerateScriptResponse;
 import com.testpilot.generator.dto.WorkflowGeneratorDtos.GenerateWorkflowsResponse;
+import com.testpilot.generator.dto.WorkflowGeneratorDtos.RunScriptRequest;
+import com.testpilot.generator.dto.WorkflowGeneratorDtos.RunScriptResponse;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClient;
+import com.testpilot.generator.service.AiWorkflowGeneratorService;
 import com.testpilot.generator.service.DiscoveryWorkflowGeneratorService;
 import com.testpilot.generator.service.OpenApiWorkflowGeneratorService;
 import com.testpilot.security.UserPrincipal;
@@ -27,13 +38,19 @@ public class WorkflowGeneratorController {
 
     private final OpenApiWorkflowGeneratorService generatorService;
     private final DiscoveryWorkflowGeneratorService discoveryService;
+    private final AiWorkflowGeneratorService aiService;
+    private final String runnerUrl;
 
     public WorkflowGeneratorController(
             OpenApiWorkflowGeneratorService generatorService,
-            DiscoveryWorkflowGeneratorService discoveryService
+            DiscoveryWorkflowGeneratorService discoveryService,
+            AiWorkflowGeneratorService aiService,
+            @Value("${app.runner.url:http://localhost:4100}") String runnerUrl
     ) {
         this.generatorService = generatorService;
         this.discoveryService = discoveryService;
+        this.aiService = aiService;
+        this.runnerUrl = runnerUrl;
     }
 
     @PostMapping("/openapi")
@@ -58,5 +75,61 @@ public class WorkflowGeneratorController {
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(discoveryService.generateFromDiscovery(projectId, request, principal));
+    }
+
+    @PostMapping("/ai")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Generate DRAFT test cases from a plain-English prompt using a configured OpenAI-compatible LLM")
+    public ResponseEntity<GenerateWorkflowsResponse> generateFromAi(
+            @PathVariable UUID projectId,
+            @Valid @RequestBody GenerateFromAiRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(aiService.generateFromAi(projectId, request, principal));
+    }
+
+    @PostMapping("/ai/playwright-script/{testCaseId}")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Generate a runnable Playwright .spec.ts script for a test case using the configured LLM")
+    public ResponseEntity<GenerateScriptResponse> generatePlaywrightScript(
+            @PathVariable UUID projectId,
+            @PathVariable UUID testCaseId,
+            @RequestBody(required = false) GenerateScriptRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.ok(aiService.generatePlaywrightScript(projectId, testCaseId, request, principal));
+    }
+
+    @PostMapping("/run-script")
+    @PreAuthorize("@projectAccess.canReadProject(principal, #projectId)")
+    @Operation(summary = "Execute a Playwright .spec.ts script in the isolated runner container")
+    public ResponseEntity<RunScriptResponse> runPlaywrightScript(
+            @PathVariable UUID projectId,
+            @Valid @RequestBody RunScriptRequest request
+    ) {
+        String endpoint = runnerUrl.replaceAll("/+$", "") + "/run";
+        try {
+            RunScriptResponse response = RestClient.builder().build()
+                    .post()
+                    .uri(endpoint)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of(
+                            "script", request.script(),
+                            "filename", request.filename() == null ? "test.spec.ts" : request.filename()
+                    ))
+                    .retrieve()
+                    .body(RunScriptResponse.class);
+            if (response == null) {
+                throw new BusinessRuleException("Runner returned an empty response");
+            }
+            return ResponseEntity.ok(response);
+        } catch (BusinessRuleException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BusinessRuleException(
+                    "Could not reach Playwright runner service (" + endpoint + "): " + ex.getMessage()
+            );
+        }
     }
 }

@@ -94,3 +94,10 @@ app:
     enabled: ${AUTH_RATE_LIMIT_ENABLED:true}
   storage:
     local-dir: ${APP_STORAGE_LOCAL_DIR:./uploads}
+  llm:
+    enabled: ${LLM_ENABLED:false}
+    base-url: ${LLM_BASE_URL:https://api.openai.com/v1}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:gpt-4o-mini}
+  runner:
+    url: ${RUNNER_URL:http://localhost:4100}

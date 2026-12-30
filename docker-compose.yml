@@ -51,11 +51,24 @@ services:
       MAIL_FROM: ${MAIL_FROM:-no-reply@testpilot.local}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
       APP_STORAGE_LOCAL_DIR: /app/uploads
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      RUNNER_URL: ${RUNNER_URL:-http://runner:4100}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
     volumes:
       - testpilot_uploads:/app/uploads
     ports:
       - "${SERVER_PORT:-8080}:8080"
+
+  runner:
+    build:
+      context: ./runner
+    container_name: testpilot-runner
+    restart: unless-stopped
+    environment:
+      PORT: 4100
 
   frontend:
     build:

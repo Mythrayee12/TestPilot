@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Archive, CheckCircle2, Copy, Download, Pencil, Trash2, X } from 'lucide-react';
+import { Archive, CheckCircle2, Copy, Download, Pencil, Play, Trash2, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { TestCaseDetail, TestCaseVersion } from '../api/types';
 import { StatusBadge } from './StatusBadge';
@@ -52,14 +52,31 @@ export const TestCaseDetailDrawer: React.FC<Props> = ({
   onArchive,
   onDelete,
 }) => {
-  const [tab, setTab] = useState<'steps' | 'attachments' | 'history'>('steps');
+  const [tab, setTab] = useState<'steps' | 'script' | 'attachments' | 'history'>('steps');
   const [versions, setVersions] = useState<TestCaseVersion[] | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [targetUrl, setTargetUrl] = useState('');
+  const [appContext, setAppContext] = useState('');
+  const [aiScript, setAiScript] = useState<{ filename: string; script: string } | null>(null);
+  const [generatingScript, setGeneratingScript] = useState(false);
+  const [scriptError, setScriptError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [runningScript, setRunningScript] = useState(false);
+  const [runResult, setRunResult] = useState<{
+    status: 'PASS' | 'FAIL';
+    durationMs: number;
+    output: string;
+    errorMessage: string | null;
+  } | null>(null);
 
   useEffect(() => {
     setTab('steps');
     setVersions(null);
+    setAiScript(null);
+    setScriptError('');
+    setCopied(false);
+    setRunResult(null);
   }, [testCase?.id]);
 
   useEffect(() => {
@@ -186,6 +203,7 @@ export const TestCaseDetailDrawer: React.FC<Props> = ({
           {(
             [
               { id: 'steps', label: `Steps (${testCase.steps.length})` },
+              { id: 'script', label: 'AI Script' },
               { id: 'attachments', label: 'Attachments' },
               { id: 'history', label: 'History' },
             ] as const
@@ -260,6 +278,139 @@ export const TestCaseDetailDrawer: React.FC<Props> = ({
                   </ol>
                 )}
               </div>
+            </div>
+          )}
+
+          {tab === 'script' && (
+            <div className="space-y-4 text-xs">
+              <p className="text-tp-muted">
+                Generate a runnable Playwright <span className="font-mono text-tp-text">.spec.ts</span> script for{' '}
+                <span className="font-mono text-tp-blue">@{testCase.caseKey}</span> using your configured LLM.
+              </p>
+
+              <div className="space-y-2.5">
+                <input
+                  className="input text-xs"
+                  placeholder="Optional target URL (e.g. https://www.saucedemo.com)"
+                  value={targetUrl}
+                  onChange={(e) => setTargetUrl(e.target.value)}
+                />
+                <textarea
+                  className="input min-h-[72px] text-xs"
+                  placeholder="Optional selectors / form field names (e.g. user-name, password, login-button)"
+                  value={appContext}
+                  onChange={(e) => setAppContext(e.target.value)}
+                />
+                <Button
+                  size="sm"
+                  loading={generatingScript}
+                  onClick={async () => {
+                    setScriptError('');
+                    setCopied(false);
+                    setGeneratingScript(true);
+                    try {
+                      const res = await api.testCases.generatePlaywrightScript(projectId, testCase.id, {
+                        targetUrl: targetUrl.trim() || undefined,
+                        appContext: appContext.trim() || undefined,
+                      });
+                      setAiScript({ filename: res.filename, script: res.script });
+                    } catch (err) {
+                      setScriptError(err instanceof Error ? err.message : 'Failed to generate Playwright script');
+                    } finally {
+                      setGeneratingScript(false);
+                    }
+                  }}
+                >
+                  Generate AI Script
+                </Button>
+              </div>
+
+              {scriptError && (
+                <div className="rounded-lg border border-tp-danger/35 bg-tp-danger/10 px-3 py-2 text-tp-danger">
+                  {scriptError}
+                </div>
+              )}
+
+              {aiScript && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] text-tp-dim">{aiScript.filename}</span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        loading={runningScript}
+                        onClick={async () => {
+                          setScriptError('');
+                          setRunResult(null);
+                          setRunningScript(true);
+                          try {
+                            const res = await api.testCases.runPlaywrightScript(projectId, {
+                              script: aiScript.script,
+                              filename: aiScript.filename,
+                            });
+                            setRunResult(res);
+                          } catch (err) {
+                            setScriptError(err instanceof Error ? err.message : 'Failed to run Playwright script');
+                          } finally {
+                            setRunningScript(false);
+                          }
+                        }}
+                      >
+                        <Play className="h-3.5 w-3.5" /> Run Test
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          navigator.clipboard.writeText(aiScript.script);
+                          setCopied(true);
+                          setTimeout(() => setCopied(false), 1800);
+                        }}
+                      >
+                        <Copy className="h-3.5 w-3.5" /> {copied ? 'Copied' : 'Copy'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => downloadTextFile(aiScript.filename, aiScript.script)}
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download
+                      </Button>
+                    </div>
+                  </div>
+                  {runResult && (
+                    <div
+                      className={`rounded-xl border p-3 text-xs ${
+                        runResult.status === 'PASS'
+                          ? 'border-tp-success/35 bg-tp-success/10'
+                          : 'border-tp-danger/35 bg-tp-danger/10'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`font-mono font-semibold ${
+                            runResult.status === 'PASS' ? 'text-tp-success' : 'text-tp-danger'
+                          }`}
+                        >
+                          {runResult.status}
+                        </span>
+                        <span className="font-mono text-[11px] text-tp-dim">{runResult.durationMs} ms</span>
+                      </div>
+                      {runResult.errorMessage && (
+                        <p className="mt-1.5 text-tp-danger">{runResult.errorMessage}</p>
+                      )}
+                      {runResult.output && (
+                        <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-tp-sidebar/80 p-2.5 font-mono text-[10px] text-tp-muted">
+                          {runResult.output}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+                  <pre className="max-h-[360px] overflow-auto rounded-xl border border-tp-border bg-tp-sidebar p-4 font-mono text-[11px] leading-relaxed text-tp-text">
+                    <code>{aiScript.script}</code>
+                  </pre>
+                </div>
+              )}
             </div>
           )}
 
